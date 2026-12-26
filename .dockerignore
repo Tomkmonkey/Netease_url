@@ -1,0 +1,29 @@
+.git
+.gitignore
+.idea
+.vscode
+.dockerignore
+
+# secrets & local runtime data (never bake into the image)
+.env
+cookie.txt
+music_api.log
+downloads
+
+# python virtualenvs / caches
+venv
+.venv
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+
+# frontend dependencies are installed in the builder stage; dist comes from the builder
+frontend/node_modules
+frontend/dist
+node_modules
+
+# docs & meta
+LICENSE
+README.md
+使用文档.md
