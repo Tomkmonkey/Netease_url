@@ -16,4 +16,5 @@ frontend/dist/
 
 # runtime data
 downloads/
+data/
 music_api.log

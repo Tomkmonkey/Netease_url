@@ -5,8 +5,11 @@ services:
       dockerfile: Dockerfile
     env_file:
       - .env
+    environment:
+      # 登录凭据放在挂载目录内，避免单文件挂载缺失时被 Docker 创建成目录
+      COOKIE_FILE: /app/data/cookie.txt
     ports:
       - "20231:5000"
     volumes:
-      - ./cookie.txt:/app/cookie.txt
+      - ./data:/app/data
     restart: unless-stopped

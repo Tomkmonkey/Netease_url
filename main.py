@@ -484,7 +484,7 @@ def health_check():
             'cookie_status': cookie_status,
             'cookie_count': len(cookies),
             'downloads_dir': str(api_service.downloads_path.absolute()),
-            'version': '2.2.0',
+            'version': '2.2.1',
             'enhanced_api': enhanced_api.get_base_url()
         }
 
@@ -785,7 +785,7 @@ def api_info():
     try:
         info = {
             'name': '网易云音乐API服务',
-            'version': '2.2.0',
+            'version': '2.2.1',
             'description': '提供网易云音乐相关API服务',
             'endpoints': {
                 '/health': 'GET - 健康检查',

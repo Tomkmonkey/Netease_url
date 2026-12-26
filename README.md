@@ -126,15 +126,25 @@ npm run dev
 Docker Compose 默认使用冷门宿主机端口 **20231**（容器内仍为 5000）：
 
 ```bash
-# 使用Docker Compose（自动完成前端构建，并挂载本机 cookie.txt）
+# 使用Docker Compose（自动完成前端构建，登录凭据持久化在 ./data/cookie.txt）
 docker compose up -d
 # 访问 http://localhost:20231
 
 # 或使用Docker（多阶段构建，自动构建 Vue 前端）
 docker build -t netease-music-api .
-docker run -d -p 20231:5000 -v "$(pwd)/cookie.txt:/app/cookie.txt" netease-music-api
+docker run -d -p 20231:5000 \
+  -e COOKIE_FILE=/app/data/cookie.txt \
+  -v "$(pwd)/data:/app/data" \
+  netease-music-api
 # 访问 http://localhost:20231
 ```
+
+> 从旧版本升级：旧版把 `cookie.txt` 单文件挂载到 `/app/cookie.txt`。新版改为挂载 `./data` 目录，把登录凭据放在 `./data/cookie.txt`。更新时先执行：
+> ```bash
+> mkdir -p data
+> [ -f cookie.txt ] && cp cookie.txt data/cookie.txt || true
+> docker compose up -d --build --force-recreate
+> ```
 
 ### 🎧 增强音乐接口
 
@@ -205,7 +215,7 @@ docker run -d -p 20231:5000 -v "$(pwd)/cookie.txt:/app/cookie.txt" netease-music
 4. 需要会员音质的歌曲（包括之前提示「仅能获取试听片段」的歌曲）可直接回到首页重新下载
 5. 点击「退出登录」会清空 `cookie.txt` 并恢复为未登录状态（不会删除本机其他设置与下载记录）
 
-> 扫码登录通过网易云音乐官方 eapi 接口完成，Cookie 仅在服务端保存与使用，不会返回给浏览器。Docker 部署时 `cookie.txt` 以**读写方式**挂载，方便登录状态持久化回宿主机。
+> 扫码登录通过网易云音乐官方 eapi 接口完成，Cookie 仅在服务端保存与使用，不会返回给浏览器。Docker 部署时登录凭据保存在挂载目录的 `./data/cookie.txt`，重建容器后仍会保留。
 
 #### 🧭 顶部入口
 - **使用方法**：图文步骤与支持的链接格式
@@ -401,9 +411,13 @@ GET /
        - "20231:5000"
      ```
 
-2. **准备 Cookie 文件**
+2. **数据目录与登录凭据（无需手动创建 cookie.txt）**
 
-   `cookie.txt` 不会被打包进镜像，`docker-compose.yml` 会以读写方式挂载项目根目录下的 `cookie.txt`（扫码登录后写入的新 Cookie 会直接回写到宿主机）。请先在项目根目录准备该文件（可先留空，或通过页面扫码登录自动生成内容）。
+   `docker-compose.yml` 会把项目根目录下的 `./data` 挂载到容器 `/app/data`，并通过 `COOKIE_FILE=/app/data/cookie.txt` 指定登录凭据位置：
+   - 首次启动可不用准备任何 Cookie，直接在页面「设置 → 账号登录」扫码，成功后自动生成 `./data/cookie.txt`
+   - 想手动配置 Cookie 时，写入 `./data/cookie.txt` 即可
+   - 不再使用单文件挂载 `./cookie.txt`，避免文件缺失时被 Docker 自动创建成目录导致写入失败
+   - 从旧版升级时，可先执行 `mkdir -p data && [ -f cookie.txt ] && cp cookie.txt data/cookie.txt || true` 再重建容器
 
 3. **启动服务**
 

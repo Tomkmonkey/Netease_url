@@ -108,6 +108,9 @@ def save_login_cookies(cookies: Dict[str, str]) -> None:
         raise AuthError('登录成功但未获取到登录凭据，请重试')
 
     path = cookie_file_path()
+    if path.exists() and path.is_dir():
+        logger.error('保存登录 Cookie 失败: Cookie 路径是一个目录')
+        raise AuthError('Cookie 路径异常（被创建成了目录），请检查 cookie.txt 挂载方式')
     content = build_cookie_string(cookies) + '\n'
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -126,6 +129,9 @@ def save_login_cookies(cookies: Dict[str, str]) -> None:
 def clear_login_cookies() -> None:
     """清空 cookie.txt（原地截断，兼容只读/单文件挂载场景下的注销）"""
     path = cookie_file_path()
+    if path.exists() and path.is_dir():
+        logger.error('清除登录 Cookie 失败: Cookie 路径是一个目录')
+        raise AuthError('Cookie 路径异常（被创建成了目录），请检查 cookie.txt 挂载方式')
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, 'w', encoding='utf-8') as handle:

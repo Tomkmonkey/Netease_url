@@ -9,6 +9,7 @@
 cookie.txt
 music_api.log
 downloads
+data
 
 # python virtualenvs / caches
 venv
