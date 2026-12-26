@@ -69,6 +69,12 @@ _url_cache: Dict[tuple, tuple] = {}
 _cache_lock = threading.Lock()
 
 
+def clear_cache() -> None:
+    """清除音频 URL 缓存（扫码登录 / 退出登录后调用，避免沿用旧账号权益）"""
+    with _cache_lock:
+        _url_cache.clear()
+
+
 def get_base_url() -> str:
     return (os.getenv('ENHANCED_API_BASE') or DEFAULT_BASE_URL).rstrip('/')
 

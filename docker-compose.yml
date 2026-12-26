@@ -8,5 +8,5 @@ services:
     ports:
       - "20231:5000"
     volumes:
-      - ./cookie.txt:/app/cookie.txt:ro
+      - ./cookie.txt:/app/cookie.txt
     restart: unless-stopped

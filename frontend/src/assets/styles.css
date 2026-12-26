@@ -413,6 +413,10 @@ dialog.base-modal {
   width: min(640px, calc(100vw - 32px));
 }
 
+dialog.base-modal.is-compact {
+  width: min(460px, calc(100vw - 32px));
+}
+
 dialog.base-drawer {
   width: min(400px, 100vw);
   height: 100vh;

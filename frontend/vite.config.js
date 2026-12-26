@@ -16,6 +16,7 @@ const apiRoutes = [
   '/download',
   '/Download',
   '/resolve',
+  '/login',
   '/api',
 ];
 

@@ -44,6 +44,7 @@
 - **🔗 智能识别**：自动识别歌曲、歌单、专辑链接，支持短链、分享文案、数字 ID 与关键词搜索
 - **📱 响应式前端**：Vue 3 单页应用，适配桌面、平板与手机
 - **📦 批量下载**：歌单 / 专辑 / 搜索结果支持逐首或按顺序批量下载，可随时停止
+- **🔐 扫码登录 VIP**：在设置抽屉中使用网易云音乐 App 扫码登录黑胶会员账号，自动保存 Cookie 并识别昵称与 VIP 标识，支持随时退出登录
 
 ### 🎼 音质支持
 - `standard`：标准音质 (128kbps)
@@ -84,7 +85,7 @@ pip install -r requirements.txt
 ```
 
 #### 3. 配置Cookie
-在 `cookie.txt` 文件中填入黑胶会员账号的Cookie：
+在 `cookie.txt` 文件中填入黑胶会员账号的Cookie（也可以先留空或保留旧内容，启动后在页面「设置 → 账号登录」中扫码登录自动写入）：
 
 > 💡 **获取Cookie方法**：登录网易云音乐网页版 → F12开发者工具 → Network标签页 → 复制任意请求的Cookie值
 
@@ -131,7 +132,7 @@ docker compose up -d
 
 # 或使用Docker（多阶段构建，自动构建 Vue 前端）
 docker build -t netease-music-api .
-docker run -d -p 20231:5000 -v "$(pwd)/cookie.txt:/app/cookie.txt:ro" netease-music-api
+docker run -d -p 20231:5000 -v "$(pwd)/cookie.txt:/app/cookie.txt" netease-music-api
 # 访问 http://localhost:20231
 ```
 
@@ -153,6 +154,22 @@ docker run -d -p 20231:5000 -v "$(pwd)/cookie.txt:/app/cookie.txt:ro" netease-mu
 | `ENHANCED_API_TIMEOUT` | `25` | 请求增强 API 的超时时间（秒） |
 | `ENHANCED_API_CACHE_TTL` | `60` | 音频 URL 短时缓存时间（秒） |
 | `MAX_PACKAGE_AUDIO_MB` | `512` | 单个压缩包允许的最大音频体积（MB） |
+| `COOKIE_FILE` | `cookie.txt` | Cookie 文件路径（扫码登录写入与接口读取共用） |
+
+### 🔐 扫码登录接口
+
+扫码登录不经过第三方接口，直接调用网易云音乐 eapi：
+
+| 接口 | 方法 | 说明 |
+| --- | --- | --- |
+| `/login/status` | GET | 校验 `cookie.txt` 并获取账号昵称、头像、VIP 类型；不返回 Cookie 内容 |
+| `/login/qr/create` | GET / POST | 生成登录 unikey 与 SVG 二维码（data URL），有效期约 180 秒 |
+| `/login/qr/check?key=...` | GET | 轮询扫码状态：`waiting` / `scanned` / `expired` / `confirmed` / `error`；`confirmed` 时自动保存 Cookie 并清除音频缓存 |
+| `/login/logout` | POST | 原地清空 `cookie.txt` 并清除音频地址缓存 |
+
+- 登录成功时会把 `MUSIC_U`、`__csrf`、`NMTID` 等全部 Cookie 一并保存，并自动补全 `os=pc`、`appver=8.9.70`
+- 已失效的旧 Cookie 在设置抽屉中会显示为「登录已失效」，可直接重新扫码
+- 需要 `qrcode` Python 依赖（已在 `requirements.txt` 中），二维码以纯 SVG 输出，无需 Pillow
 
 ---
 
@@ -181,10 +198,19 @@ docker run -d -p 20231:5000 -v "$(pwd)/cookie.txt:/app/cookie.txt:ro" netease-mu
 1. 在输入框直接输入歌名、歌手等关键词（不是链接或 ID 时自动按关键词搜索）
 2. 在搜索结果中点击**下载**或**下载全部**
 
+#### 🔐 扫码登录 VIP
+1. 点击右上角的设置图标，打开「账号登录」区域
+2. 点击「扫码登录」，使用网易云音乐 App 扫描二维码（二维码约 3 分钟有效，过期或已扫码后可在弹窗内刷新）
+3. 在手机上确认登录后，服务端会自动将 Cookie 写入 `cookie.txt` 并清除旧的音频地址缓存；设置抽屉会显示昵称与「黑胶 VIP / 黑胶 SVIP」标识
+4. 需要会员音质的歌曲（包括之前提示「仅能获取试听片段」的歌曲）可直接回到首页重新下载
+5. 点击「退出登录」会清空 `cookie.txt` 并恢复为未登录状态（不会删除本机其他设置与下载记录）
+
+> 扫码登录通过网易云音乐官方 eapi 接口完成，Cookie 仅在服务端保存与使用，不会返回给浏览器。Docker 部署时 `cookie.txt` 以**读写方式**挂载，方便登录状态持久化回宿主机。
+
 #### 🧭 顶部入口
 - **使用方法**：图文步骤与支持的链接格式
 - **常见问题**：音质、批量下载、失败排查等说明
-- **设置图标**：查看后端服务状态、登录凭据状态与最近下载记录
+- **设置图标**：账号登录（扫码 / 退出）、服务状态、Cookie 文件状态与最近下载记录
 
 > 界面采用响应式布局，手机端会自动切换为竖排音质选项与全宽结果卡片。
 
@@ -377,7 +403,7 @@ GET /
 
 2. **准备 Cookie 文件**
 
-   `cookie.txt` 不会被打包进镜像，`docker-compose.yml` 会以只读方式挂载项目根目录下的 `cookie.txt`。请先按上文步骤在项目根目录准备好该文件。
+   `cookie.txt` 不会被打包进镜像，`docker-compose.yml` 会以读写方式挂载项目根目录下的 `cookie.txt`（扫码登录后写入的新 Cookie 会直接回写到宿主机）。请先在项目根目录准备该文件（可先留空，或通过页面扫码登录自动生成内容）。
 
 3. **启动服务**
 
@@ -398,7 +424,7 @@ GET /
 
 ## 注意事项
 
-- 免费歌曲可通过增强 API 直接解析音频并打包；无损、Hi-Res 及部分会员歌曲需要服务端 `cookie.txt` 中配置有效的黑胶会员 Cookie 才能获取完整音频。
+- 免费歌曲可直接解析音频并打包；无损、Hi-Res 及部分会员歌曲需要在页面「设置 → 账号登录」中扫码登录有效的黑胶会员账号（或手动在 `cookie.txt` 配置有效 Cookie）才能获取完整音频。
 - 若增强 API 返回试听片段（`freeTrialInfo`），服务端会拒绝打包并提示，不会生成只有 45 秒试听的压缩包。
 - 部分歌曲没有逐字歌词时会自动改用标准 LRC 歌词；两者都没有时压缩包内不含歌词文件，结果卡片会标注「暂无歌词」。
 - Cookie 格式请严格按照 `cookie.txt` 示例填写。

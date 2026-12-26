@@ -1,17 +1,42 @@
 <script setup>
+import { nextTick, ref, watch } from 'vue';
 import AppIcon from './AppIcon.vue';
 import { useToast } from '../composables/useToast';
 
 const { toasts, dismiss } = useToast();
+const stackRef = ref(null);
 const iconByType = {
   success: 'check-circle',
   error: 'alert-circle',
   info: 'info',
 };
+
+// 使用 Popover API 把提示放到 top layer，保证在原生 dialog（设置/扫码/说明）之上仍然可见
+watch(
+  () => toasts.value.length,
+  async (count) => {
+    await nextTick();
+    const el = stackRef.value;
+    if (!el || typeof el.showPopover !== 'function') return;
+    try {
+      const isOpen = el.matches(':popover-open');
+      if (count > 0 && !isOpen) el.showPopover();
+      else if (count === 0 && isOpen) el.hidePopover();
+    } catch {
+      /* 忽略不支持或状态异常 */
+    }
+  },
+);
 </script>
 
 <template>
-  <div class="toast-stack" aria-live="polite" aria-atomic="false">
+  <div
+    ref="stackRef"
+    class="toast-stack"
+    popover="manual"
+    aria-live="polite"
+    aria-atomic="false"
+  >
     <TransitionGroup name="toast">
       <div
         v-for="toast in toasts"
@@ -33,8 +58,10 @@ const iconByType = {
 <style scoped>
 .toast-stack {
   position: fixed;
-  left: 50%;
+  top: auto;
+  right: auto;
   bottom: calc(24px + env(safe-area-inset-bottom));
+  left: 50%;
   z-index: 100;
   display: flex;
   flex-direction: column;
@@ -42,6 +69,12 @@ const iconByType = {
   gap: 8px;
   width: max-content;
   max-width: calc(100vw - 32px);
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  color: inherit;
   transform: translateX(-50%);
   pointer-events: none;
 }

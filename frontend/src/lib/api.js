@@ -156,6 +156,22 @@ export async function resolveShortLink(url, signal) {
   return { kind: type, id, url: data.url || url };
 }
 
+export async function fetchLoginStatus(signal) {
+  return request('/login/status', { signal });
+}
+
+export async function createQrLogin(signal) {
+  return request('/login/qr/create', { method: 'POST', signal });
+}
+
+export async function checkQrLogin(key, signal) {
+  return request('/login/qr/check', { query: { key }, signal });
+}
+
+export async function logoutAccount(signal) {
+  return request('/login/logout', { method: 'POST', signal });
+}
+
 export async function fetchHealth(signal) {
   const data = await request('/health', { signal });
   return {

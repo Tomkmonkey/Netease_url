@@ -1,11 +1,13 @@
 <script setup>
-import { computed, reactive, watch } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import AppIcon from './AppIcon.vue';
 import BaseDialog from './BaseDialog.vue';
 import CoverImage from './CoverImage.vue';
-import { fetchHealth } from '../lib/api';
+import QrLoginDialog from './QrLoginDialog.vue';
+import { fetchHealth, fetchLoginStatus, logoutAccount } from '../lib/api';
 import { formatError, formatHistoryTime } from '../lib/format';
 import { useHistory } from '../composables/useHistory';
+import { useToast } from '../composables/useToast';
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -13,6 +15,42 @@ const props = defineProps({
 
 const emit = defineEmits(['close']);
 const { history, clear: clearHistory } = useHistory();
+const { notify } = useToast();
+
+const qrOpen = ref(false);
+const loggingOut = ref(false);
+
+const accountState = reactive({
+  status: 'idle', // 'idle' | 'loading' | 'ok' | 'error'
+  data: null,
+  error: '',
+  checkedAt: 0,
+});
+let accountController = null;
+
+async function loadAccount(force = false) {
+  if (!force && accountState.status === 'ok' && Date.now() - accountState.checkedAt < 15000) return;
+
+  accountController?.abort();
+  const ctrl = new AbortController();
+  accountController = ctrl;
+  accountState.status = 'loading';
+  accountState.error = '';
+
+  try {
+    const data = await fetchLoginStatus(ctrl.signal);
+    if (accountController !== ctrl) return;
+    accountState.data = data;
+    accountState.status = 'ok';
+    accountState.checkedAt = Date.now();
+  } catch (error) {
+    if (error?.name === 'AbortError' || accountController !== ctrl) return;
+    accountState.error = formatError(error);
+    accountState.status = 'error';
+  } finally {
+    if (accountController === ctrl) accountController = null;
+  }
+}
 
 const health = reactive({
   status: 'idle', // 'idle' | 'loading' | 'ok' | 'error'
@@ -47,15 +85,57 @@ async function loadHealth(force = false) {
   }
 }
 
+async function handleLoggedIn(newAccount) {
+  qrOpen.value = false;
+  if (newAccount) {
+    accountState.data = {
+      logged_in: true,
+      has_cookie: true,
+      status: 'logged_in',
+      account: newAccount,
+      message: '已登录',
+    };
+    accountState.status = 'ok';
+    accountState.checkedAt = Date.now();
+  } else {
+    loadAccount(true);
+  }
+  loadHealth(true);
+  const suffix = newAccount?.isVip ? `（${newAccount.vipLabel}）` : '';
+  notify(newAccount ? `登录成功：${newAccount.nickname}${suffix}` : '登录成功', 'success');
+}
+
+async function handleLogout() {
+  if (loggingOut.value) return;
+  loggingOut.value = true;
+  try {
+    const data = await logoutAccount();
+    accountState.data = data;
+    accountState.status = 'ok';
+    accountState.checkedAt = Date.now();
+    loadHealth(true);
+    notify('已退出登录', 'info');
+  } catch (error) {
+    notify(formatError(error), 'error');
+  } finally {
+    loggingOut.value = false;
+  }
+}
+
 watch(
   () => props.open,
   (open) => {
     if (open) {
       loadHealth();
+      loadAccount();
     } else {
+      qrOpen.value = false;
       controller?.abort();
       controller = null;
+      accountController?.abort();
+      accountController = null;
       if (health.status === 'loading') health.status = 'idle';
+      if (accountState.status === 'loading') accountState.status = 'idle';
     }
   },
   { immediate: true },
@@ -72,7 +152,7 @@ const statusClass = computed(() => {
 const statusTitle = computed(() => {
   if (health.status === 'loading' || health.status === 'idle') return '正在检查服务状态…';
   if (health.status === 'error') return '无法连接服务';
-  return cookieOk.value ? '服务运行正常' : '服务运行正常 · 未配置凭据';
+  return cookieOk.value ? '服务运行正常' : '服务运行正常 · 未配置 cookie.txt';
 });
 
 const statusDesc = computed(() => {
@@ -81,8 +161,8 @@ const statusDesc = computed(() => {
     const message = (health.error || '无法连接到后端服务').replace(/[。.!！\s]+$/, '');
     return message.includes('无法连接服务') ? message : `${message}，请确认后端服务已启动。`;
   }
-  if (cookieOk.value) return '已检测到登录凭据；无损及会员音质取决于账号实际权益。';
-  return '后端未配置登录凭据；免费歌曲可正常打包，会员歌曲可能只有试听片段。';
+  if (cookieOk.value) return '后端服务连接正常，已检测到 cookie.txt；会员权益以账号登录状态为准。';
+  return '后端服务连接正常，尚未配置 cookie.txt；免费歌曲可正常打包。';
 });
 
 const versionText = computed(() => (health.data?.version ? `v${health.data.version}` : '—'));
@@ -98,7 +178,7 @@ const cookieText = computed(() => {
       <div class="drawer-head">
         <div>
           <h2 class="dialog-title">设置</h2>
-          <p class="drawer-lead">服务状态与下载记录</p>
+          <p class="drawer-lead">账号登录、服务状态与下载记录</p>
         </div>
         <button type="button" class="dialog-close drawer-close" aria-label="关闭" @click="emit('close')">
           <AppIcon name="x" :size="18" />
@@ -106,6 +186,90 @@ const cookieText = computed(() => {
       </div>
 
       <div class="drawer-body">
+        <section class="drawer-section" aria-labelledby="settings-account-title">
+          <div class="section-head">
+            <h3 id="settings-account-title" class="section-title">账号登录</h3>
+            <button
+              v-if="accountState.status === 'ok' && accountState.data?.logged_in"
+              type="button"
+              class="icon-text-btn is-danger"
+              :disabled="loggingOut"
+              @click="handleLogout"
+            >
+              {{ loggingOut ? '退出中…' : '退出登录' }}
+            </button>
+          </div>
+
+          <div
+            v-if="accountState.status === 'idle' || accountState.status === 'loading'"
+            class="account-card is-loading"
+            aria-live="polite"
+          >
+            <span class="spinner spinner-sm" aria-hidden="true"></span>
+            <p class="account-desc">正在检查登录状态…</p>
+          </div>
+
+          <div
+            v-else-if="accountState.status === 'error'"
+            class="account-card is-error"
+            aria-live="polite"
+          >
+            <div class="account-guest-icon is-error" aria-hidden="true">
+              <AppIcon name="alert-circle" :size="20" />
+            </div>
+            <div class="account-info">
+              <p class="account-title">无法检查登录状态</p>
+              <p class="account-desc">{{ accountState.error }}</p>
+            </div>
+            <button type="button" class="btn btn-ghost account-action-btn" @click="loadAccount(true)">
+              重试
+            </button>
+          </div>
+
+          <div v-else-if="accountState.data?.logged_in" class="account-card is-logged-in">
+            <div class="account-avatar cover-box">
+              <CoverImage
+                :src="accountState.data.account?.avatarUrl || ''"
+                alt=""
+                icon="user"
+                :icon-size="20"
+              />
+            </div>
+            <div class="account-info">
+              <p class="account-title">
+                <span class="account-name" :title="accountState.data.account?.nickname">
+                  {{ accountState.data.account?.nickname || '网易云用户' }}
+                </span>
+                <span class="vip-badge" :class="{ 'is-vip': accountState.data.account?.isVip }">
+                  {{ accountState.data.account?.vipLabel || '普通用户' }}
+                </span>
+              </p>
+              <p class="account-desc">已扫码登录，下载将使用当前账号权益。</p>
+            </div>
+          </div>
+
+          <div v-else class="account-card is-guest">
+            <div class="account-guest-icon" aria-hidden="true">
+              <AppIcon name="qr-code" :size="21" />
+            </div>
+            <div class="account-info">
+              <p class="account-title">
+                {{ accountState.data?.status === 'expired' ? '登录已失效' : '扫码登录 VIP 账号' }}
+              </p>
+              <p class="account-desc">
+                {{
+                  accountState.data?.status === 'expired'
+                    ? '请重新扫码登录，恢复会员音质与完整歌曲下载。'
+                    : '使用网易云音乐 App 扫码，解锁无损 / 会员音质与完整歌曲下载。'
+                }}
+              </p>
+            </div>
+            <button type="button" class="btn btn-dark account-action-btn" @click="qrOpen = true">
+              <AppIcon name="qr-code" :size="15" />扫码登录
+            </button>
+          </div>
+        </section>
+
         <section class="drawer-section" aria-labelledby="settings-status-title">
           <div class="section-head">
             <h3 id="settings-status-title" class="section-title">服务状态</h3>
@@ -132,7 +296,7 @@ const cookieText = computed(() => {
                 <dd>{{ versionText }}</dd>
               </div>
               <div class="status-item">
-                <dt>登录凭据</dt>
+                <dt>凭据文件</dt>
                 <dd>{{ cookieText }}</dd>
               </div>
             </dl>
@@ -179,6 +343,8 @@ const cookieText = computed(() => {
       <p class="drawer-foot">音质选择会自动保存在当前浏览器，下载记录仅保存在本机。每次下载均为 ZIP 压缩包（音乐 + 封面 + 歌词）。</p>
     </div>
   </BaseDialog>
+
+  <QrLoginDialog :open="qrOpen" @close="qrOpen = false" @logged-in="handleLoggedIn" />
 </template>
 
 <style scoped>
@@ -300,6 +466,118 @@ const cookieText = computed(() => {
 
 .icon-text-btn .is-spinning {
   animation: spin 0.8s linear infinite;
+}
+
+/* Account / QR login */
+.account-card {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 13px 14px;
+  border: 1px solid #e9e1d3;
+  border-radius: 16px;
+  background: #fbf7f0;
+}
+
+.account-card.is-loading {
+  color: var(--muted-2);
+}
+
+.account-card.is-loading .account-desc {
+  margin: 0;
+}
+
+.account-card.is-error {
+  flex-wrap: wrap;
+  border-color: #efcfc5;
+  background: #fcf2ee;
+}
+
+.account-avatar {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgba(23, 19, 14, 0.1);
+}
+
+.account-guest-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  background: #efe7da;
+  color: var(--muted);
+}
+
+.account-guest-icon.is-error {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.account-info {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.account-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.account-name {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vip-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid #e4d9c6;
+  border-radius: 6px;
+  background: #f3ede2;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+}
+
+.vip-badge.is-vip {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #f4e3bc;
+}
+
+.account-desc {
+  margin: 3px 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted-2);
+  overflow-wrap: anywhere;
+}
+
+.account-action-btn {
+  flex: none;
+  gap: 5px;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 12px;
+  font-size: 12.5px;
 }
 
 .status-card {
@@ -512,6 +790,22 @@ const cookieText = computed(() => {
   font-size: 11.5px;
   line-height: 1.55;
   color: var(--muted-2);
+}
+
+@media (max-width: 360px) {
+  .account-card.is-guest,
+  .account-card.is-error {
+    flex-wrap: wrap;
+  }
+
+  .account-card.is-guest .account-info,
+  .account-card.is-error .account-info {
+    flex-basis: calc(100% - 56px);
+  }
+
+  .account-action-btn {
+    width: 100%;
+  }
 }
 
 @media (max-width: 480px) {

@@ -11,6 +11,7 @@
 
 import json
 import os
+import re
 import urllib.parse
 import time
 from random import randrange
@@ -568,17 +569,51 @@ class QRLoginManager:
             
             result = json.loads(response.text)
             cookie_dict = {}
-            
+
             if result.get('code') == 803:
-                # 登录成功，提取cookie
-                all_cookies = response.headers.get('Set-Cookie', '').split(', ')
-                for cookie_str in all_cookies:
-                    if 'MUSIC_U=' in cookie_str:
-                        cookie_dict['MUSIC_U'] = cookie_str.split('MUSIC_U=')[1].split(';')[0]
-            
+                # 登录成功，提取全部 Cookie（MUSIC_U、__csrf、NMTID 等）
+                cookie_dict = self._extract_cookies(response)
+
             return result.get('code', -1), cookie_dict
         except (json.JSONDecodeError, KeyError) as e:
             raise APIException(f"解析登录状态响应失败: {e}")
+
+    @staticmethod
+    def _extract_cookies(response) -> Dict[str, str]:
+        """从登录响应中提取全部 Cookie 键值对"""
+        cookies: Dict[str, str] = {}
+        ignored = {'expires', 'path', 'domain', 'max-age', 'samesite', 'secure', 'httponly'}
+
+        for name, value in getattr(response, 'cookies', {}).items():
+            if name and value:
+                cookies[name] = value
+
+        raw_headers = getattr(getattr(response, 'raw', None), 'headers', None)
+        header_values = []
+        if raw_headers is not None and hasattr(raw_headers, 'getlist'):
+            header_values = list(raw_headers.getlist('Set-Cookie') or [])
+        if not header_values:
+            single = response.headers.get('Set-Cookie', '')
+            if single:
+                header_values = [single]
+
+        pair_re = re.compile(r'(?:^|,\s*)([A-Za-z0-9_\-.]+)=([^;,]+)')
+        for header in header_values:
+            # 单个响应头里包含多个 Cookie 且不含 Expires 时，按逗号拆分
+            parts = header.split(', ') if (', ' in header and 'expires=' not in header.lower()) else [header]
+            for part in parts:
+                first = part.split(';', 1)[0].strip()
+                if '=' in first:
+                    name, value = first.split('=', 1)
+                    name, value = name.strip(), value.strip()
+                    if name and value and name.lower() not in ignored:
+                        cookies[name] = value
+            # 兜底：兼容多个 Cookie 合并到一个响应头中的情况
+            for name, value in pair_re.findall(header):
+                if name and value and name.lower() not in ignored:
+                    cookies.setdefault(name, value)
+
+        return cookies
     
     def qr_login(self) -> Optional[str]:
         """完整的二维码登录流程
@@ -595,8 +630,16 @@ class QRLoginManager:
                 code, cookies = self.check_qr_login(unikey)
                 
                 if code == 803:
+                    if not cookies.get('MUSIC_U'):
+                        print("\n登录成功，但未获取到 MUSIC_U")
+                        return None
                     print("\n登录成功！")
-                    return f"MUSIC_U={cookies['MUSIC_U']};os=pc;appver=8.9.70;"
+                    parts = [f"{k}={v}" for k, v in cookies.items()]
+                    if 'os' not in cookies:
+                        parts.append('os=pc')
+                    if 'appver' not in cookies:
+                        parts.append('appver=8.9.70')
+                    return '; '.join(parts) + ';'
                 elif code == 801:
                     print("\r等待扫码...", end='')
                 elif code == 802:
@@ -665,7 +708,7 @@ def qr_login() -> Optional[str]:
 
 # ============ Cookie 工具 ============
 
-DEFAULT_COOKIE_FILE = "cookie.txt"
+DEFAULT_COOKIE_FILE = os.getenv("COOKIE_FILE", "cookie.txt")
 
 
 def load_cookies(path: str = DEFAULT_COOKIE_FILE) -> Dict[str, str]:

@@ -24,6 +24,18 @@ const qualityChanged = computed(
 const qualityNote = computed(() => props.single.qualityNote || '');
 const retryActionLabel = computed(() => (status.value === 'error' ? '重试下载' : '再次下载'));
 
+const loginHint = computed(() => {
+  if (status.value !== 'error') return '';
+  const error = props.single.error || '';
+  if (/Cookie|试听/.test(error)) {
+    return '可在右上角「设置 → 账号登录」中扫码登录黑胶会员账号后重试。';
+  }
+  if (/版权限制|暂不可用/.test(error)) {
+    return '也可在右上角「设置 → 账号登录」中扫码登录会员账号后再试。';
+  }
+  return '';
+});
+
 const doneText = computed(() => {
   switch (props.single.lyricFormat) {
     case 'yrc':
@@ -122,6 +134,7 @@ const statusText = computed(() => {
         <div class="song-status-text">
           <p class="status-text">{{ statusText }}</p>
           <p v-if="qualityNote" class="status-sub">{{ qualityNote }}</p>
+          <p v-if="loginHint" class="status-sub">{{ loginHint }}</p>
           <p v-if="qualityChanged" class="status-sub">
             已选择「{{ selectedQuality.label }}」，点击「{{ retryActionLabel }}」即可切换音质。
           </p>

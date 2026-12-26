@@ -31,6 +31,7 @@ try:
     from music_downloader import MusicDownloader, DownloadException, AudioFormat
     import enhanced_api
     import music_package
+    import qr_auth
 except ImportError as e:
     print(f"导入模块失败: {e}")
     print("请确保所有依赖模块存在且可用")
@@ -414,6 +415,61 @@ def frontend_static(filename: str):
     abort(404)
 
 
+@app.route('/login/status', methods=['GET'])
+def login_status():
+    """获取当前账号登录状态（不返回 Cookie 内容）"""
+    try:
+        return APIResponse.success(qr_auth.get_login_status(), "获取登录状态成功")
+    except qr_auth.AuthError as e:
+        api_service.logger.error(f"获取登录状态失败: {e}")
+        return APIResponse.error(str(e), 502)
+    except Exception as e:
+        api_service.logger.error(f"获取登录状态异常: {e}\n{traceback.format_exc()}")
+        return APIResponse.error(f"获取登录状态异常: {str(e)}", 500)
+
+
+@app.route('/login/qr/create', methods=['GET', 'POST'])
+def login_qr_create():
+    """生成网易云音乐扫码登录二维码"""
+    try:
+        return APIResponse.success(qr_auth.create_qr_login(), "二维码生成成功")
+    except qr_auth.AuthError as e:
+        api_service.logger.error(f"生成登录二维码失败: {e}")
+        return APIResponse.error(str(e), 502)
+    except Exception as e:
+        api_service.logger.error(f"生成登录二维码异常: {e}\n{traceback.format_exc()}")
+        return APIResponse.error(f"生成登录二维码异常: {str(e)}", 500)
+
+
+@app.route('/login/qr/check', methods=['GET'])
+def login_qr_check():
+    """轮询扫码状态；登录成功后自动保存 Cookie 到 cookie.txt"""
+    key = (request.args.get('key') or '').strip()
+    if not key:
+        return APIResponse.error("参数 'key' 不能为空", 400)
+    try:
+        return APIResponse.success(qr_auth.check_qr_login(key), "查询扫码状态成功")
+    except qr_auth.AuthError as e:
+        api_service.logger.error(f"查询扫码状态失败: {e}")
+        return APIResponse.error(str(e), 502)
+    except Exception as e:
+        api_service.logger.error(f"查询扫码状态异常: {e}\n{traceback.format_exc()}")
+        return APIResponse.error(f"查询扫码状态异常: {str(e)}", 500)
+
+
+@app.route('/login/logout', methods=['POST'])
+def login_logout():
+    """退出登录：清空 cookie.txt 并清除音频地址缓存"""
+    try:
+        return APIResponse.success(qr_auth.logout(), "已退出登录")
+    except qr_auth.AuthError as e:
+        api_service.logger.error(f"退出登录失败: {e}")
+        return APIResponse.error(str(e), 500)
+    except Exception as e:
+        api_service.logger.error(f"退出登录异常: {e}\n{traceback.format_exc()}")
+        return APIResponse.error(f"退出登录异常: {str(e)}", 500)
+
+
 @app.route('/health', methods=['GET'])
 def health_check():
     """健康检查API"""
@@ -428,7 +484,7 @@ def health_check():
             'cookie_status': cookie_status,
             'cookie_count': len(cookies),
             'downloads_dir': str(api_service.downloads_path.absolute()),
-            'version': '2.1.0',
+            'version': '2.2.0',
             'enhanced_api': enhanced_api.get_base_url()
         }
 
@@ -729,7 +785,7 @@ def api_info():
     try:
         info = {
             'name': '网易云音乐API服务',
-            'version': '2.1.0',
+            'version': '2.2.0',
             'description': '提供网易云音乐相关API服务',
             'endpoints': {
                 '/health': 'GET - 健康检查',
@@ -739,6 +795,10 @@ def api_info():
                 '/album': 'GET/POST - 获取专辑详情',
                 '/download': 'GET/POST - 下载音乐压缩包（音乐+封面+逐字歌词）',
                 '/resolve': 'GET - 解析分享链接/短链',
+                '/login/status': 'GET - 获取账号登录状态',
+                '/login/qr/create': 'GET/POST - 生成扫码登录二维码',
+                '/login/qr/check': 'GET - 轮询扫码登录状态',
+                '/login/logout': 'POST - 退出登录',
                 '/api/info': 'GET - API信息'
             },
             'supported_qualities': [
@@ -776,6 +836,10 @@ def start_api_server():
         print(f"  ├─ POST /album         - 获取专辑详情")
         print(f"  ├─ POST /download      - 下载音乐压缩包（音乐+封面+逐字歌词）")
         print(f"  ├─ GET  /resolve       - 解析分享链接/短链")
+        print(f"  ├─ GET  /login/status  - 获取账号登录状态")
+        print(f"  ├─ GET  /login/qr/create - 生成扫码登录二维码")
+        print(f"  ├─ GET  /login/qr/check  - 轮询扫码登录状态")
+        print(f"  ├─ POST /login/logout  - 退出登录")
         print(f"  └─ GET  /api/info      - API信息")
         print("\n🎵 支持的音质:")
         print(f"  standard, higher, exhigh, lossless, hires, sky, jyeffect, jymaster, vivid, dolby")
